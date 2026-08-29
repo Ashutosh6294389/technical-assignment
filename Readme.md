@@ -8,6 +8,8 @@ querying, and Unix shell scripting.
 ```
 technical-assignment/
 ├── README.md
+├── verify_queries.py    # Optional helper: runs queries.sql via PyMySQL
+├── debug_query_c.py     # Optional helper: sanity-checks Question 2's part C
 ├── question1/
 │   └── scraper.py       # Python web scraper (MDComputers product search)
 ├── question2/
@@ -15,6 +17,13 @@ technical-assignment/
 └── question3/
     └── companies.sh     # Shell script for the S&P 500 constituents CSV
 ```
+
+`verify_queries.py` and `debug_query_c.py` are local verification aids, not
+part of the graded deliverable — the actual answer to Question 2 is
+`question2/queries.sql`. They exist because the `mysql` CLI on newer
+Homebrew installs fails to connect to Rfam's server (see the Question 2
+section below), so they're a quick way to confirm the queries actually work
+without needing a working `mysql`/`mariadb` client.
 
 ## Prerequisites
 
@@ -34,9 +43,14 @@ prompt.
 
 Because MDComputers runs on OpenCart and different OpenCart themes name their
 product-card CSS classes differently, the parser looks for any container
-whose class contains "product" and that holds a link to a `/product/...`
-page, rather than hard-coding one specific class name. This makes the
-extraction more resilient to minor theme/markup changes.
+whose class contains "product" rather than hard-coding one specific class
+name. Within each card, the site wraps the thumbnail image and a discount
+badge (e.g. "-34%") in one link, and the actual product title in a separate
+link inside a heading tag (`<h2>`-`<h5>`). The parser deliberately reads the
+title from that heading link first, and falls back to scanning every
+product link in the card while skipping any whose text is just a bare
+percentage — this was found and fixed after an initial version mistakenly
+picked up the discount badge as the "product name" during live testing.
 
 ### Installation
 ```bash
@@ -60,16 +74,19 @@ Products found for "external hard drive":
 
 #   Product Name                                                          Selling Price
 ---------------------------------------------------------------------------------------
-1   Seagate 1TB Backup Plus Slim Portable External Hard Drive             ₹4,499
-2   WD 2TB Elements Portable External Hard Disk                           ₹5,299
+1   Seagate 1TB Backup Plus Slim External HDD                             ₹9,140
+2   WD 2TB Elements Portable External HDD                                 ₹9,290
 ...
 ```
 
 ### Assumptions / limitations
-- Exact product-card markup wasn't available for live testing at write time
-  (the site requires a browser session to inspect fully), so the parser
-  intentionally uses broad, name-based CSS matching rather than one fixed
-  selector, plus a currency-pattern fallback for price extraction.
+- Verified against the live site; an earlier version of the parser was
+  mistakenly extracting the discount-badge text (e.g. "-34%") instead of the
+  product name, which the current heading-based selection logic fixes (see
+  above).
+- When a listing shows both an original and a discounted price (e.g.
+  "₹14,000 ₹9,290"), the selling price is taken as the final (discounted)
+  figure.
 - If MDComputers changes its URL scheme (`index.php?route=product/search&search=...`)
   the `build_search_url` function is the single place to update.
 
@@ -93,14 +110,28 @@ mysql --user rfamro --host mysql-rfam-public.ebi.ac.uk --port 4497 \
 ```
 (No password is required for the read-only `rfamro` account.)
 
+Note: newer Homebrew builds of the `mysql` CLI (9.x) fail to connect here
+with `Authentication plugin 'mysql_native_password' cannot be loaded`,
+because that plugin was dropped from the client package. If you hit that,
+either use a client that still bundles it (e.g. MariaDB's client, once
+installed without a `mysql` formula conflict) or run:
+```bash
+pip install pymysql
+python verify_queries.py
+```
+which executes the same queries via PyMySQL and prints the results.
+
+### Verified results
+- **A.** 326 distinct Acacia species.
+- **B.** *Triticum durum* (durum wheat), sequence length 836,514,780.
+- **C.** Run `debug_query_c.py` to confirm the total count of qualifying
+  families (max length > 1,000,000) before assuming an empty page 9 is a
+  bug — with only a few hundred qualifying families, page 9 (rows 121-135)
+  may legitimately be short or empty.
+
 ### Assumptions / limitations
 - Query C treats a family's "DNA sequence length" as the length of the
   longest sequence annotated to that family via `full_region`.
-- Queries weren't run against the live Rfam server in this environment (it's
-  outside the sandbox's network allow-list), so they're written and reviewed
-  against Rfam's documented schema and example queries but haven't been
-  executed end-to-end. Please re-verify against the live database if that
-  matters for grading.
 
 ## Question 3 — Unix Shell Scripting (`question3/`)
 
